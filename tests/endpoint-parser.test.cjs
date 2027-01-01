@@ -137,3 +137,9 @@ test("official-app custom block is classified as UNOFFICIAL_APP", () => {
   assert.equal(result.isUnofficialAppBlock, true);
   assert.equal(result.isReady, false);
 });
+
+test("explicit no_routes takes precedence over a stale timer field", () => {
+  const result = parse(phone, json({ status: "fail", reason: "no_routes", sms_wait: 300 }), null, { mode: "fast" });
+  assert.equal(result.status, "NO_ROUTES");
+  assert.equal(result.isReady, false);
+});
