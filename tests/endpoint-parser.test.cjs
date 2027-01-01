@@ -78,3 +78,62 @@ test("full mode parses both valid response bodies", () => {
   assert.equal(result.mode, "full");
   assert.equal(result.status, "READY");
 });
+
+
+test("explicit no_routes is classified before READY", () => {
+  const result = parse(phone, json({ status: "fail", reason: "no_routes", sms_wait: 0 }), null, { mode: "fast" });
+  assert.equal(result.success, true);
+  assert.equal(result.status, "NO_ROUTES");
+  assert.equal(result.isReady, false);
+});
+
+test("malformed cooldown values remain UNKNOWN and never become READY", () => {
+  const result = parse(phone, json({ status: "ok", sms_wait: "not-a-number" }), null, { mode: "fast" });
+  assert.equal(result.success, true);
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.isReady, false);
+  assert.match(result.description, /cooldown yang tidak valid/);
+});
+
+test("negative cooldown values are rejected as invalid evidence", () => {
+  const result = parse(phone, json({ status: "ok", sms_wait: -30 }), null, { mode: "fast" });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.isReady, false);
+});
+
+test("positive SMS cooldown is classified as COOLDOWN", () => {
+  const result = parse(phone, json({ status: "ok", sms_wait: 120 }), null, { mode: "fast" });
+  assert.equal(result.status, "COOLDOWN");
+  assert.equal(result.isCooldown, true);
+  assert.equal(result.cooldownSeconds, 120);
+  assert.equal(result.isReady, false);
+});
+
+test("explicit banned response is classified as BANNED", () => {
+  const result = parse(phone, json({ status: "banned", sms_wait: 0 }), null, { mode: "fast" });
+  assert.equal(result.status, "BANNED");
+  assert.equal(result.isBanned, true);
+  assert.equal(result.isReady, false);
+});
+
+test("security custom block is classified as SECURITY_BLOCK", () => {
+  const result = parse(phone, json({
+    status: "fail",
+    sms_wait: 0,
+    custom_block_screen: { title: "For security reasons, login is not available right now" }
+  }), null, { mode: "fast" });
+  assert.equal(result.status, "SECURITY_BLOCK");
+  assert.equal(result.isSecurityBlock, true);
+  assert.equal(result.isReady, false);
+});
+
+test("official-app custom block is classified as UNOFFICIAL_APP", () => {
+  const result = parse(phone, json({
+    status: "fail",
+    sms_wait: 0,
+    custom_block_screen: { title: "Download the official WhatsApp app" }
+  }), null, { mode: "fast" });
+  assert.equal(result.status, "UNOFFICIAL_APP");
+  assert.equal(result.isUnofficialAppBlock, true);
+  assert.equal(result.isReady, false);
+});
