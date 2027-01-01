@@ -2720,7 +2720,12 @@ var WADetector = (() => {
 
     const exist = rawExist;
     const code = rawCode;
-    const isCodeSent = code.status === "sent";
+    const normalizeSignal = (value) => typeof value === "string" ? value.trim().toLowerCase() : "";
+    const existStatus = normalizeSignal(exist.status);
+    const codeStatus = normalizeSignal(code.status);
+    const existReason = normalizeSignal(exist.reason);
+    const codeReason = normalizeSignal(code.reason);
+    const isCodeSent = codeStatus === "sent";
 
     const customBlock = exist.custom_block_screen || code.custom_block_screen || null;
     const hasCustomBlock = Boolean(customBlock);
@@ -2780,8 +2785,8 @@ var WADetector = (() => {
     } else {
       const fullRawStr = JSON.stringify({ exist, code }).toLowerCase();
       if (
-        exist.reason === "security_block" ||
-        code.reason === "security_block" ||
+        existReason === "security_block" ||
+        codeReason === "security_block" ||
         fullRawStr.includes("for security reasons") ||
         fullRawStr.includes("demi keamanan") ||
         fullRawStr.includes("login not available right now") ||
@@ -2798,11 +2803,11 @@ var WADetector = (() => {
       exist.appeal_token || exist.violation_type || exist.in_app_ban_appeal || code.appeal_token || code.violation_type || code.in_app_ban_appeal
     );
     const isBanned = Boolean(
-      !isCloneBlocked && (exist.status === "banned" || code.status === "banned" || exist.reason === "blocked" || code.reason === "blocked" || hasAppeal)
+      !isCloneBlocked && (existStatus === "banned" || codeStatus === "banned" || existReason === "blocked" || codeReason === "blocked" || hasAppeal)
     );
 
-    const existNoRoutes = exist.reason === "no_routes";
-    const codeNoRoutes = code.reason === "no_routes";
+    const existNoRoutes = existReason === "no_routes";
+    const codeNoRoutes = codeReason === "no_routes";
 
     // Treat malformed timer values as unknown evidence, never as zero seconds.
     const readWait = (value) => {
@@ -2890,7 +2895,7 @@ var WADetector = (() => {
     } else if (isUnofficialAppBlock) {
       accountState = "CLONE_OR_UNOFFICIAL_APP_BLOCK";
       stateDescription = `Apk Tidak Resmi: Anda memerlukan aplikasi WhatsApp resmi (${customBlockTitle || "Unduh WhatsApp resmi"}).`;
-    } else if (exist.reason === "no_routes" || code.reason === "no_routes") {
+    } else if (existNoRoutes || codeNoRoutes) {
       accountState = "NO_ROUTES";
       stateDescription = "Jalur SMS tidak tersedia untuk nomor ini (no_routes).";
     } else if (hasInvalidCooldownValue) {
@@ -2904,20 +2909,20 @@ var WADetector = (() => {
         accountState = "AVAILABLE_READY";
         stateDescription = "Nomor siap menerima OTP SMS (status: sent).";
       }
-    } else if (code.reason === "method_not_allowed") {
+    } else if (codeReason === "method_not_allowed") {
       accountState = "UNKNOWN";
       stateDescription = "Metode tidak diizinkan oleh server (method_not_allowed).";
-    } else if (exist.reason === "bad_param" || exist.reason === "bad_format" || exist.failure_reason === "bad_format" || exist.reason === "too_short" || exist.reason === "too_long" ||
-               code.reason === "bad_param" || code.reason === "bad_format" || code.reason === "too_short" || code.reason === "too_long") {
+    } else if (existReason === "bad_param" || existReason === "bad_format" || normalizeSignal(exist.failure_reason) === "bad_format" || existReason === "too_short" || existReason === "too_long" ||
+               codeReason === "bad_param" || codeReason === "bad_format" || codeReason === "too_short" || codeReason === "too_long") {
       accountState = "INVALID_NUMBER";
       stateDescription = `Format nomor tidak valid di jaringan WhatsApp (${exist.reason || code.reason || "bad_format"}).`;
-    } else if (exist.reason === "temporarily_unavailable" || code.reason === "temporarily_unavailable") {
+    } else if (existReason === "temporarily_unavailable" || codeReason === "temporarily_unavailable") {
       accountState = "TEMP_LOCKED_COOLDOWN";
       const cdSec = retryAfter || smsWait;
       stateDescription = `CD Tempo (Sementara Tidak Tersedia): ${cdSec > 0 ? formatCooldown(cdSec).formatted : "Durasi belum dapat dipastikan"}.`;
-    } else if (primaryReason === "too_many_all_methods" || code.reason === "too_many_all_methods" ||
+    } else if (normalizeSignal(primaryReason) === "too_many_all_methods" || codeReason === "too_many_all_methods" ||
                (["too_many", "too_many_guesses", "too_recent"].includes(primaryReason) && smsCooldown > 0) ||
-               (["too_many", "too_many_guesses", "too_recent"].includes(code.reason) && smsCooldown > 0)) {
+               (["too_many", "too_many_guesses", "too_recent"].includes(codeReason) && smsCooldown > 0)) {
       accountState = "RATE_LIMITED_COOLDOWN";
       stateDescription = `Terlalu banyak percobaan OTP (${code.reason || primaryReason}). Cooldown SMS: ${formatCooldown(smsWait || retryAfter).formatted}.`;
     } else if (smsCooldown > 0) {
