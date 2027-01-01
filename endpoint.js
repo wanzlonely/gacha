@@ -2835,7 +2835,7 @@ var WADetector = (() => {
     const waOldWait = waOld.value;
     const silentAuthWait = silentAuth.value;
     const wipeWait = wipe.value;
-    const hasInvalidCooldownValue = !existSms.valid || !codeSms.valid ||
+    let hasInvalidCooldownValue = !existSms.valid || !codeSms.valid ||
       !voice.valid || !flash.valid || !emailOtp.valid || !waOld.valid ||
       !silentAuth.valid || !wipe.valid;
 
@@ -2863,10 +2863,12 @@ var WADetector = (() => {
 
     const smsWait = (isEffectiveCodeSent || isWaOldTimerEcho) ? 0 : rawSmsWait;
 
-    const rawRetryAfter = Math.max(
-      existNoRoutes ? 0 : Number(exist.retry_after ?? 0),
-      codeNoRoutes ? 0 : Number(code.retry_after ?? 0)
+    const retryWait = maxWait(
+      existNoRoutes ? 0 : exist.retry_after,
+      codeNoRoutes ? 0 : code.retry_after
     );
+    hasInvalidCooldownValue = hasInvalidCooldownValue || !retryWait.valid;
+    const rawRetryAfter = retryWait.value;
     const retryAfter = (isEffectiveCodeSent || isWaOldTimerEcho) ? 0 : rawRetryAfter;
 
     const smsCooldown = (isEffectiveCodeSent || isWaOldTimerEcho) ? 0 : Math.max(smsWait, retryAfter);
