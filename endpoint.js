@@ -2643,16 +2643,34 @@ var WADetector = (() => {
     };
   }
 
-  function parseWhatsAppDiagnostics(existRaw, codeRaw, parsedPhone, metaInfo) {
-    const rawExist = existRaw || {};
-    const rawCode = codeRaw || {};
+  function parseWhatsAppDiagnostics(existRaw, codeRaw, parsedPhone, metaInfo = {}) {
+    const rawExist = existRaw && typeof existRaw === "object" && !Array.isArray(existRaw) ? existRaw : {};
+    const rawCode = codeRaw && typeof codeRaw === "object" && !Array.isArray(codeRaw) ? codeRaw : {};
+    const existOnly = metaInfo.mode === "exist_only";
 
-    const hasExistError = Boolean(rawExist.status === "error" || rawExist.error_type || rawExist.reason === "non_json" || Object.keys(rawExist).length === 0);
-    const hasCodeError = Boolean(rawCode.status === "error" || rawCode.error_type || rawCode.reason === "non_json" || Object.keys(rawCode).length === 0);
+    const hasExistError = Boolean(
+      !existRaw ||
+      typeof existRaw !== "object" ||
+      Array.isArray(existRaw) ||
+      rawExist.status === "error" ||
+      rawExist.error_type ||
+      rawExist.reason === "non_json" ||
+      Object.keys(rawExist).length === 0
+    );
+    const hasCodeError = Boolean(!existOnly && (
+      !codeRaw ||
+      typeof codeRaw !== "object" ||
+      Array.isArray(codeRaw) ||
+      rawCode.status === "error" ||
+      rawCode.error_type ||
+      rawCode.reason === "non_json" ||
+      Object.keys(rawCode).length === 0
+    ));
 
     if (hasExistError || hasCodeError) {
-      const errType = rawExist.error_type || rawCode.error_type || "NETWORK_OR_TRANSPORT_ERROR";
-      const errReason = rawExist.reason || rawCode.reason || "unknown_error";
+      const errSource = hasExistError ? rawExist : rawCode;
+      const errType = errSource.error_type || (hasExistError ? "INVALID_EXIST_RESPONSE" : "INVALID_CODE_RESPONSE");
+      const errReason = errSource.reason || (hasExistError ? "missing_or_empty_exist_response" : "missing_or_empty_code_response");
       return {
         success: false,
         phone: {
@@ -3061,32 +3079,57 @@ var WADetector = (() => {
     return result;
   }
 
-  function parseDualResponse(phoneInfo, existRawText, codeRawText) {
-    let existRaw = null;
-    let codeRaw = null;
-    try {
-      if (existRawText) existRaw = JSON.parse(existRawText);
-    } catch (e) {
-      existRaw = { status: "error", error_type: "MALFORMED_JSON", reason: "non_json", raw: String(existRawText || "").slice(0, 100) };
-    }
-    try {
-      if (codeRawText) codeRaw = JSON.parse(codeRawText);
-    } catch (e) {
-      codeRaw = { status: "error", error_type: "MALFORMED_JSON", reason: "non_json", raw: String(codeRawText || "").slice(0, 100) };
-    }
+  function parseDualResponse(phoneInfo, existRawText, codeRawText, options = {}) {
+    // Backward compatibility: older callers omitted codeRawText for fast mode.
+    // New callers can pass { mode: "fast" | "full } to make the contract explicit.
+    const requestedMode = typeof options === "string" ? options : options?.mode;
+    const isFastMode = requestedMode === "fast" || (requestedMode !== "full" && codeRawText == null);
+    const mode = isFastMode ? "exist_only" : "both";
 
-    const isFastMode = !codeRawText;
+    const parseResponseBody = (rawText, label) => {
+      if (rawText == null || (typeof rawText === "string" && rawText.trim() === "")) {
+        return {
+          status: "error",
+          error_type: "MISSING_RESPONSE",
+          reason: label === "exist" ? "missing_exist_response" : "missing_code_response"
+        };
+      }
+      try {
+        const parsed = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length === 0) {
+          return {
+            status: "error",
+            error_type: "INVALID_RESPONSE_SHAPE",
+            reason: label === "exist" ? "invalid_exist_response_shape" : "invalid_code_response_shape"
+          };
+        }
+        return parsed;
+      } catch (e) {
+        return {
+          status: "error",
+          error_type: "MALFORMED_JSON",
+          reason: "non_json",
+          raw: String(rawText).slice(0, 100)
+        };
+      }
+    };
+
+    const existRaw = parseResponseBody(existRawText, "exist");
+    const codeRaw = isFastMode
+      ? null
+      : parseResponseBody(codeRawText, "code");
     const diag = parseWhatsAppDiagnostics(existRaw, codeRaw, phoneInfo, {
-      mode: isFastMode ? "exist_only" : "both",
+      mode,
       via: "BOT"
     });
 
-    const isBanned = Boolean(diag.flags?.banned);
-    const isSecurityBlock = Boolean(diag.flags?.security_block);
-    const isUnofficialAppBlock = Boolean(diag.flags?.unofficial_app_block);
-    const isCloneBlocked = Boolean(diag.flags?.clone_custom_block_screen || isSecurityBlock || isUnofficialAppBlock);
-    const isCooldown = !isBanned && !isCloneBlocked && Boolean(diag.flags?.in_cooldown);
-    const isReady = !isBanned && !isCloneBlocked && !isCooldown && Boolean(diag.flags?.otp_ready);
+    const parseSucceeded = diag.success === true;
+    const isBanned = parseSucceeded && Boolean(diag.flags?.banned);
+    const isSecurityBlock = parseSucceeded && Boolean(diag.flags?.security_block);
+    const isUnofficialAppBlock = parseSucceeded && Boolean(diag.flags?.unofficial_app_block);
+    const isCloneBlocked = parseSucceeded && Boolean(diag.flags?.clone_custom_block_screen || isSecurityBlock || isUnofficialAppBlock);
+    const isCooldown = parseSucceeded && !isBanned && !isCloneBlocked && Boolean(diag.flags?.in_cooldown);
+    const isReady = parseSucceeded && !isBanned && !isCloneBlocked && !isCooldown && Boolean(diag.flags?.otp_ready);
 
     const smsWait = diag.cooldowns?.sms?.seconds ?? 0;
     const retryAfter = diag.cooldowns?.retry_after?.seconds ?? 0;
@@ -3114,7 +3157,11 @@ var WADetector = (() => {
     let emoji = "❓";
     let message = desc;
 
-    if (isBanned) {
+    if (!parseSucceeded) {
+      status = "ERROR";
+      emoji = "⚠️";
+      message = desc || "Respons pemeriksaan tidak lengkap atau tidak valid.";
+    } else if (isBanned) {
       status = "BANNED";
       emoji = "🚫";
       message = "Nomor diblokir / banned oleh WhatsApp";
@@ -3149,7 +3196,7 @@ var WADetector = (() => {
     }
 
     return {
-      success: true,
+      success: parseSucceeded,
       phone: diag.phone?.e164 || (phoneInfo?.full ? "+" + phoneInfo.full : ""),
       country: diag.phone?.country_name || phoneInfo?.country_name || "-",
       status: status,
@@ -3179,7 +3226,7 @@ var WADetector = (() => {
       parseDualResponse: parseDualResponse,
       buildExistPayload: buildDualPayloads,
       parseResponse: function (phoneInfo, rawText) {
-        return parseDualResponse(phoneInfo, rawText, null);
+        return parseDualResponse(phoneInfo, rawText, null, { mode: "fast" });
       },
       resolveVersion: resolveVersion,
       getCachedVersion: getCachedVersion,
