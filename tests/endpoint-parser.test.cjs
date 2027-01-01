@@ -143,3 +143,19 @@ test("explicit no_routes takes precedence over a stale timer field", () => {
   assert.equal(result.status, "NO_ROUTES");
   assert.equal(result.isReady, false);
 });
+
+test("status and reason matching is case-insensitive", () => {
+  const banned = parse(phone, json({ status: "BANNED", sms_wait: 0 }), null, { mode: "fast" });
+  assert.equal(banned.status, "BANNED");
+  assert.equal(banned.isBanned, true);
+
+  const noRoutes = parse(phone, json({ status: "FAIL", reason: "NO_ROUTES", sms_wait: 0 }), null, { mode: "fast" });
+  assert.equal(noRoutes.status, "NO_ROUTES");
+});
+
+test("rate-limit reason is normalized and classified as cooldown", () => {
+  const result = parse(phone, json({ status: "fail", reason: "TOO_MANY", sms_wait: 45 }), null, { mode: "fast" });
+  assert.equal(result.status, "COOLDOWN");
+  assert.equal(result.isCooldown, true);
+  assert.equal(result.isReady, false);
+});
