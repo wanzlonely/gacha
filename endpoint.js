@@ -2921,7 +2921,7 @@ var WADetector = (() => {
       const cdSec = retryAfter || smsWait;
       stateDescription = `CD Tempo (Sementara Tidak Tersedia): ${cdSec > 0 ? formatCooldown(cdSec).formatted : "Durasi belum dapat dipastikan"}.`;
     } else if (normalizeSignal(primaryReason) === "too_many_all_methods" || codeReason === "too_many_all_methods" ||
-               (["too_many", "too_many_guesses", "too_recent"].includes(primaryReason) && smsCooldown > 0) ||
+               (["too_many", "too_many_guesses", "too_recent"].includes(normalizeSignal(primaryReason)) && smsCooldown > 0) ||
                (["too_many", "too_many_guesses", "too_recent"].includes(codeReason) && smsCooldown > 0)) {
       accountState = "RATE_LIMITED_COOLDOWN";
       stateDescription = `Terlalu banyak percobaan OTP (${code.reason || primaryReason}). Cooldown SMS: ${formatCooldown(smsWait || retryAfter).formatted}.`;
