@@ -3197,14 +3197,14 @@ var WADetector = (() => {
       status = "UNOFFICIAL_APP";
       emoji = "⚠️";
       message = "Terdeteksi aplikasi tidak resmi / clone";
-    } else if (isCooldown) {
-      status = "COOLDOWN";
-      emoji = "⏳";
-      message = "Cooldown: " + cooldownFmt;
     } else if (state === "NO_ROUTES") {
       status = "NO_ROUTES";
       emoji = "📵";
       message = "Jalur SMS tidak tersedia";
+    } else if (isCooldown) {
+      status = "COOLDOWN";
+      emoji = "⏳";
+      message = "Cooldown: " + cooldownFmt;
     } else if (state === "INVALID_NUMBER") {
       status = "INVALID";
       emoji = "❌";
